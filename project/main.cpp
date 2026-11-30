@@ -1,25 +1,29 @@
 #define _USE_MATH_DEFINES
-#include <cmath>
-#include <d3d12.h>
 #include <cassert>
-#include <string>
-#include <format>
+#include <cmath>
 #include <cstdint>
+#include <d3d12.h>
 #include <dbghelp.h>
-#include <strsafe.h>
+#include <format>
 #include <fstream>
 #include <sstream>
+#include <string>
+#include <strsafe.h>
 #include <wrl.h>
 #include <xaudio2.h>
 
-#include "WinApp.h"
-#include "DirectXCommon.h"
 #include "D3DResourceLeakChecker.h"
-#include "Logger.h"
-#include "StringUtility.h"
-#include "Input.h"
-#include "calc.h"
 #include "DebugCamera.h"
+#include "DirectXCommon.h"
+#include "Input.h"
+#include "Logger.h"
+#include "Sprite.h"
+#include "SpriteCommon.h"
+#include "StringUtility.h"
+#include "TextureManager.h"
+#include "WinApp.h"
+#include "calc.h"
+#include <vector>
 
 #ifdef USE_IMGUI
 #include "externals/imgui/imgui.h"
@@ -29,35 +33,31 @@
 
 #pragma comment(lib, "xaudio2.lib")
 #pragma comment(lib, "dxguid.lib")
-#pragma comment(lib,"d3d12.lib")
-#pragma comment(lib,"Dbghelp.lib")
+#pragma comment(lib, "d3d12.lib")
+#pragma comment(lib, "Dbghelp.lib")
 
 using Microsoft::WRL::ComPtr;
 
 // チャンクヘッダ
-struct ChunkHeader
-{
-	char id[4];    // チャンク毎のID
-	int32_t size;  // チャンクサイズ
+struct ChunkHeader {
+	char id[4];   // チャンク毎のID
+	int32_t size; // チャンクサイズ
 };
 
 // RIFFヘッダチャンク
-struct RiffHeader
-{
+struct RiffHeader {
 	ChunkHeader chunk; // "RIFF"
 	char type[4];      // "WAVE"
 };
 
 // FMTチャンク
-struct FormatChunk
-{
+struct FormatChunk {
 	ChunkHeader chunk; // "fmt "
 	WAVEFORMATEX fmt;  // 波形フォーマット
 };
 
 // 音声データ
-struct SoundData
-{
+struct SoundData {
 	// 波形フォーマット
 	WAVEFORMATEX wfex;
 	// バッファの先頭アドレス
@@ -66,8 +66,7 @@ struct SoundData
 	unsigned int bufferSize;
 };
 
-SoundData SoundLoadWave(const char* filename)
-{
+SoundData SoundLoadWave(const char* filename) {
 	// ファイル入力ストリームのインスタンス
 	std::ifstream file;
 	// .wavファイルをバイナリモードで開く
@@ -132,8 +131,7 @@ SoundData SoundLoadWave(const char* filename)
 }
 
 // 音声データ解放
-void SoundUnload(SoundData* soundData)
-{
+void SoundUnload(SoundData* soundData) {
 	// バッファのメモリを解放
 	delete[] soundData->pBuffer;
 
@@ -166,32 +164,22 @@ static LONG WINAPI ExportDump(EXCEPTION_POINTERS* exception) {
 	SYSTEMTIME time;
 	GetLocalTime(&time);
 
-	wchar_t filePath[MAX_PATH] = { 0 };
+	wchar_t filePath[MAX_PATH] = {0};
 	CreateDirectory(L"./Dumps", nullptr);
 
-	StringCchPrintfW(
-		filePath, MAX_PATH, L"./Dumps/%04d-%02d%02d-%02d%02d%02d.dmp",
-		time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond
-	);
+	StringCchPrintfW(filePath, MAX_PATH, L"./Dumps/%04d-%02d%02d-%02d%02d%02d.dmp", time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond);
 
-	HANDLE dumpFileHandle = CreateFile(
-		filePath, GENERIC_READ | GENERIC_WRITE,
-		FILE_SHARE_WRITE | FILE_SHARE_READ,
-		0, CREATE_ALWAYS, 0, 0
-	);
+	HANDLE dumpFileHandle = CreateFile(filePath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_WRITE | FILE_SHARE_READ, 0, CREATE_ALWAYS, 0, 0);
 
 	DWORD processId = GetCurrentProcessId();
 	DWORD threadId = GetCurrentThreadId();
 
-	MINIDUMP_EXCEPTION_INFORMATION minidumpInformation{ 0 };
+	MINIDUMP_EXCEPTION_INFORMATION minidumpInformation{0};
 	minidumpInformation.ThreadId = threadId;
 	minidumpInformation.ExceptionPointers = exception;
 	minidumpInformation.ClientPointers = TRUE;
 
-	MiniDumpWriteDump(
-		GetCurrentProcess(), processId, dumpFileHandle,
-		MiniDumpNormal, &minidumpInformation, nullptr, nullptr
-	);
+	MiniDumpWriteDump(GetCurrentProcess(), processId, dumpFileHandle, MiniDumpNormal, &minidumpInformation, nullptr, nullptr);
 
 	return EXCEPTION_EXECUTE_HANDLER;
 }
@@ -309,7 +297,7 @@ ModelData LoadObjFile(const std::string& directoryPath, const std::string& filen
 				Vector4 position = positions[elementIndices[0] - 1];
 				Vector2 texcoord = texcoords[elementIndices[1] - 1];
 				Vector3 normal = normals[elementIndices[2] - 1];
-				triangle[faceVertex] = { position, texcoord, normal };
+				triangle[faceVertex] = {position, texcoord, normal};
 			}
 			modelData.vertices.push_back(triangle[2]);
 			modelData.vertices.push_back(triangle[1]);
@@ -338,9 +326,12 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	ComPtr<IXAudio2> xAudio2;
 	IXAudio2MasteringVoice* masterVoice = nullptr;
 
+#pragma region 基盤システムの初期化
+
 	// ポインタ
 	WinApp* winApp = nullptr;
 	DirectXCommon* dxCommon = nullptr;
+	SpriteCommon* spriteCommon = nullptr;
 
 	// WindowsAPIの初期化
 	winApp = new WinApp();
@@ -349,6 +340,9 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	// DirectXの初期化
 	dxCommon = new DirectXCommon();
 	dxCommon->Initialize(winApp);
+
+	// テクスチャマネージャの初期化 (DirectXに依存するので、DirectXの初期化の後)
+	TextureManager::GetInstance()->Initialize(dxCommon);
 
 	// DirectX基盤から借りる
 	ID3D12Device* device = dxCommon->GetDevice();
@@ -360,6 +354,12 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 
 	DebugCamera* debugCamera = new DebugCamera();
 	debugCamera->Initialize();
+
+	// スプライト共通部の初期化
+	spriteCommon = new SpriteCommon();
+	spriteCommon->Initialize(dxCommon);
+
+#pragma endregion 基盤システムの初期化
 
 	// XAudio2エンジンのインスタンスを生成
 	HRESULT hr = XAudio2Create(&xAudio2, 0, XAUDIO2_DEFAULT_PROCESSOR);
@@ -373,7 +373,7 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	SoundData soundData1 = SoundLoadWave("Resources/Alarm01.wav");
 
 	// 音声再生
-	SoundPlayWave(xAudio2.Get(), soundData1);
+	// SoundPlayWave(xAudio2.Get(), soundData1);
 
 	ComPtr<IDxcBlob> vertexShaderBlob = dxCommon->CompileShader(L"resources/shaders/Object3d.VS.hlsl", L"vs_6_0");
 	ComPtr<IDxcBlob> pixelShaderBlob = dxCommon->CompileShader(L"resources/shaders/Object3d.PS.hlsl", L"ps_6_0");
@@ -440,59 +440,14 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 
 	// 頂点バッファビューを作成する
 	D3D12_VERTEX_BUFFER_VIEW vertexBufferView{};
-	vertexBufferView.BufferLocation = vertexResource->GetGPUVirtualAddress(); // リソースの先頭のアドレスから使う
+	vertexBufferView.BufferLocation = vertexResource->GetGPUVirtualAddress();            // リソースの先頭のアドレスから使う
 	vertexBufferView.SizeInBytes = UINT(sizeof(VertexData) * modelData.vertices.size()); // 使用するリソースのサイズは頂点のサイズ
-	vertexBufferView.StrideInBytes = sizeof(VertexData); // 1頂点あたりのサイズ
+	vertexBufferView.StrideInBytes = sizeof(VertexData);                                 // 1頂点あたりのサイズ
 
 	// 頂点リソースにデータを書き込む
 	VertexData* vertexData = nullptr;
-	vertexResource->Map(0, nullptr, reinterpret_cast<void**>(&vertexData)); // 書き込むためのアドレスを取得
+	vertexResource->Map(0, nullptr, reinterpret_cast<void**>(&vertexData));                             // 書き込むためのアドレスを取得
 	std::memcpy(vertexData, modelData.vertices.data(), sizeof(VertexData) * modelData.vertices.size()); // 頂点データをリソースにコピー
-
-	// Sprite用の頂点リソースを作る
-	ComPtr<ID3D12Resource> vertexResourceSprite = dxCommon->CreateBufferResource(sizeof(VertexData) * 4);
-
-	D3D12_VERTEX_BUFFER_VIEW vertexBufferViewSprite{};
-	// リソースの先頭のアドレスから使う
-	vertexBufferViewSprite.BufferLocation = vertexResourceSprite->GetGPUVirtualAddress();
-	// 使用するリソースのサイズは頂点6つ分のサイズ
-	vertexBufferViewSprite.SizeInBytes = sizeof(VertexData) * 4;
-	// 1頂点あたりのサイズ
-	vertexBufferViewSprite.StrideInBytes = sizeof(VertexData);
-
-	VertexData* vertexDataSprite = nullptr;
-	vertexResourceSprite->Map(0, nullptr, reinterpret_cast<void**>(&vertexDataSprite));
-	// 1枚目の三角形
-	vertexDataSprite[0].position = { 0.0f, 360.0f, 0.0f, 1.0f }; // 左下
-	vertexDataSprite[0].texcoord = { 0.0f, 1.0f };
-	vertexDataSprite[0].normal = { 0.0f, 0.0f, -1.0f };
-
-	vertexDataSprite[1].position = { 0.0f, 0.0f, 0.0f, 1.0f };
-	vertexDataSprite[1].texcoord = { 0.0f, 0.0f };
-	vertexDataSprite[1].normal = { 0.0f, 0.0f, -1.0f };
-
-	vertexDataSprite[2].position = { 640.0f, 360.0f, 0.0f, 1.0f }; // 右下
-	vertexDataSprite[2].texcoord = { 1.0f, 1.0f };
-	vertexDataSprite[2].normal = { 0.0f, 0.0f, -1.0f };
-
-	vertexDataSprite[3].position = { 640.0f, 0.0f, 0.0f, 1.0f };
-	vertexDataSprite[3].texcoord = { 1.0f, 0.0f };
-	vertexDataSprite[3].normal = { 0.0f, 0.0f, -1.0f };
-
-	// Resourceを作成する
-	ComPtr<ID3D12Resource> indexResourceSprite = dxCommon->CreateBufferResource(sizeof(uint32_t) * 6);
-
-	// Viewを作成する
-	D3D12_INDEX_BUFFER_VIEW indexBufferViewSprite{};
-	indexBufferViewSprite.BufferLocation = indexResourceSprite->GetGPUVirtualAddress();
-	indexBufferViewSprite.SizeInBytes = sizeof(uint32_t) * 6;
-	indexBufferViewSprite.Format = DXGI_FORMAT_R32_UINT;
-
-	// 利用するIndexのデータをMapして書き込んでいく
-	uint32_t* indexDataSprite = nullptr;
-	indexResourceSprite->Map(0, nullptr, reinterpret_cast<void**>(&indexDataSprite));
-	indexDataSprite[0] = 0;  indexDataSprite[1] = 1;  indexDataSprite[2] = 2;
-	indexDataSprite[3] = 1;  indexDataSprite[4] = 3;  indexDataSprite[5] = 2;
 
 	// --- マテリアル用のリソースバッファを作成 ---
 	ComPtr<ID3D12Resource> materialResource = nullptr;
@@ -508,38 +463,22 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	materialResourceDesc.SampleDesc.Count = 1;
 	materialResourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
-	hr = device->CreateCommittedResource(
-		&materialHeapProperties,
-		D3D12_HEAP_FLAG_NONE,
-		&materialResourceDesc,
-		D3D12_RESOURCE_STATE_GENERIC_READ,
-		nullptr,
-		IID_PPV_ARGS(&materialResource)
-	);
+	hr = device->CreateCommittedResource(&materialHeapProperties, D3D12_HEAP_FLAG_NONE, &materialResourceDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&materialResource));
 	assert(SUCCEEDED(hr));
 
 	Material* materialData = nullptr;
 	hr = materialResource->Map(0, nullptr, reinterpret_cast<void**>(&materialData));
 	assert(SUCCEEDED(hr));
 
-	materialData->color = { 1.0f, 1.0f, 1.0f, 1.0f };
+	materialData->color = {1.0f, 1.0f, 1.0f, 1.0f};
 	materialData->enableLighting = true;
 
 	materialData->uvTransform = calc::MakeIdentity4x4();
 
-	ComPtr<ID3D12Resource> materialResourceSprite = dxCommon->CreateBufferResource(sizeof(Material));
-	Material* materialDataSprite = nullptr;
-	hr = materialResourceSprite->Map(0, nullptr, reinterpret_cast<void**>(&materialDataSprite));
-	assert(SUCCEEDED(hr));
-
-	materialDataSprite->color = { 1.0f, 1.0f, 1.0f, 1.0f };
-	materialDataSprite->enableLighting = false;
-	materialDataSprite->uvTransform = calc::MakeIdentity4x4();
-
 	Transform uvTransformSprite{
-		{ 1.0f, 1.0f, 1.0f },
-		{ 0.0f, 0.0f, 0.0f },
-		{ 0.0f, 0.0f, 0.0f },
+	    {1.0f, 1.0f, 1.0f},
+	    {0.0f, 0.0f, 0.0f},
+	    {0.0f, 0.0f, 0.0f},
 	};
 
 	ComPtr<ID3D12Resource> directionalLightResource = dxCommon->CreateBufferResource(sizeof(DirectionalLight));
@@ -556,37 +495,31 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	directionalLightData->direction[2] = 0.0f;
 	directionalLightData->intensity = 1.0f;
 
-	DirectX::ScratchImage mipImages = DirectXCommon::LoadTexture("resources/uvChecker.png");
-	const DirectX::TexMetadata& metadata = mipImages.GetMetadata();
-	ComPtr<ID3D12Resource> textureResource = dxCommon->CreateTextureResource(metadata);
-	dxCommon->UploadTextureData(textureResource, mipImages);
+	// テクスチャの読み込み (SRVの生成までTextureManagerが行う)
+	const std::string uvCheckerPath = "resources/uvChecker.png";
+	const std::string monsterBallPath = "resources/monsterBall.png";
+	TextureManager::GetInstance()->LoadTexture(uvCheckerPath);
+	TextureManager::GetInstance()->LoadTexture(monsterBallPath);
+	TextureManager::GetInstance()->LoadTexture(modelData.material.textureFilePath);
 
-	DirectX::ScratchImage mipImages2 = DirectXCommon::LoadTexture(modelData.material.textureFilePath);
-	const DirectX::TexMetadata& metadata2 = mipImages2.GetMetadata();
-	ComPtr<ID3D12Resource> textureResource2 = dxCommon->CreateTextureResource(metadata2);
-	dxCommon->UploadTextureData(textureResource2, mipImages2);
+	// モデル描画用に、テクスチャ番号からGPUハンドルを取得しておく
+	D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU = TextureManager::GetInstance()->GetSrvHandleGPU(TextureManager::GetInstance()->GetTextureIndexByFilePath(uvCheckerPath));
+	D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU2 = TextureManager::GetInstance()->GetSrvHandleGPU(TextureManager::GetInstance()->GetTextureIndexByFilePath(modelData.material.textureFilePath));
 
-	// 1枚目のSRV生成
-	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-	srvDesc.Format = metadata.format;
-	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-	srvDesc.Texture2D.MipLevels = UINT(metadata.mipLevels);
+#pragma region 最初のシーンの初期化
 
-	D3D12_CPU_DESCRIPTOR_HANDLE textureSrvHandleCPU = dxCommon->GetSRVCPUDescriptorHandle(1);
-	D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU = dxCommon->GetSRVGPUDescriptorHandle(1);
-	device->CreateShaderResourceView(textureResource.Get(), &srvDesc, textureSrvHandleCPU);
+	// スプライトの初期化 (5枚生成して、それぞれ位置をずらして並べる)
+	// 偶数番目はuvChecker、奇数番目はmonsterBallを使って、テクスチャの使い分けを確認する
+	std::vector<Sprite*> sprites;
+	for (uint32_t i = 0; i < 5; ++i) {
+		Sprite* sprite = new Sprite();
+		sprite->Initialize(spriteCommon, (i % 2 == 0) ? uvCheckerPath : monsterBallPath);
+		sprite->SetPosition({200.0f * static_cast<float>(i), 0.0f});
+		sprite->SetSize({160.0f, 90.0f});
+		sprites.push_back(sprite);
+	}
 
-	// 2枚目のSRV生成
-	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc2{};
-	srvDesc2.Format = metadata2.format;
-	srvDesc2.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	srvDesc2.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-	srvDesc2.Texture2D.MipLevels = UINT(metadata2.mipLevels);
-
-	D3D12_CPU_DESCRIPTOR_HANDLE textureSrvHandleCPU2 = dxCommon->GetSRVCPUDescriptorHandle(2);
-	D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU2 = dxCommon->GetSRVGPUDescriptorHandle(2);
-	device->CreateShaderResourceView(textureResource2.Get(), &srvDesc2, textureSrvHandleCPU2);
+#pragma endregion 最初のシーンの初期化
 
 	ComPtr<ID3D12Resource> wvpResource = dxCommon->CreateBufferResource(sizeof(TransformationMatrix));
 	TransformationMatrix* wvpData = nullptr;
@@ -595,28 +528,22 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	wvpData->World = calc::MakeIdentity4x4();
 	wvpData->WorldInverseTranspose = calc::MakeIdentity4x4();
 
-	Transform transform{ {1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f} };
+	Transform transform{
+	    {1.0f, 1.0f, 1.0f},
+        {0.0f, 0.0f, 0.0f},
+        {0.0f, 0.0f, 0.0f}
+    };
 
 	Matrix4x4 worldMatrix = calc::MakeAffineMatrix(transform.scale, transform.rotate, transform.translate);
 
-	Transform cameraTransform{ {1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -10.0f} };
+	Transform cameraTransform{
+	    {1.0f, 1.0f, 1.0f  },
+        {0.0f, 0.0f, 0.0f  },
+        {0.0f, 0.0f, -10.0f}
+    };
 	Matrix4x4 viewMatrix = calc::Inverse(calc::MakeAffineMatrix(cameraTransform.scale, cameraTransform.rotate, cameraTransform.translate));
 	Matrix4x4 projectionMatrix = calc::MakePerspectiveFovMatrix(0.45f, float(WinApp::kClientWidth) / float(WinApp::kClientHeight), 0.1f, 100.0f);
 	Matrix4x4 worldViewProjectionMatrix = calc::Multiply(worldMatrix, calc::Multiply(viewMatrix, projectionMatrix));
-
-	// VertexShaderで利用するtransformationMatrix用のResourceを作る
-	ComPtr<ID3D12Resource> transformationMatrixResourceSprite = dxCommon->CreateBufferResource(sizeof(TransformationMatrix));
-	// データを書き込
-	TransformationMatrix* transformationMatrixDataSprite = nullptr;
-	// 書き込むためのアドレスを取得
-	transformationMatrixResourceSprite->Map(0, nullptr, reinterpret_cast<void**>(&transformationMatrixDataSprite));
-	// 単位行列を書き込んでおく
-	transformationMatrixDataSprite->WVP = calc::MakeIdentity4x4();
-	transformationMatrixDataSprite->World = calc::MakeIdentity4x4();
-	transformationMatrixDataSprite->WorldInverseTranspose = calc::MakeIdentity4x4();
-
-	// CPUで動かす用のTransformを作る
-	Transform transformSprite{ {1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f} };
 
 	D3D12_INPUT_ELEMENT_DESC inputElementDescs[3] = {};
 	inputElementDescs[0].SemanticName = "POSITION";
@@ -648,8 +575,8 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC graphicsPipelineStateDesc{};
 	graphicsPipelineStateDesc.pRootSignature = rootSignature.Get();
 	graphicsPipelineStateDesc.InputLayout = inputLayoutDesc;
-	graphicsPipelineStateDesc.VS = { vertexShaderBlob->GetBufferPointer(), vertexShaderBlob->GetBufferSize() };
-	graphicsPipelineStateDesc.PS = { pixelShaderBlob->GetBufferPointer(), pixelShaderBlob->GetBufferSize() };
+	graphicsPipelineStateDesc.VS = {vertexShaderBlob->GetBufferPointer(), vertexShaderBlob->GetBufferSize()};
+	graphicsPipelineStateDesc.PS = {pixelShaderBlob->GetBufferPointer(), pixelShaderBlob->GetBufferSize()};
 	graphicsPipelineStateDesc.BlendState = blendDesc;
 	graphicsPipelineStateDesc.RasterizerState = rasterizerDesc;
 
@@ -723,6 +650,47 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 		ImGui::SliderAngle("UVRotate", &uvTransformSprite.rotate.z);
 		ImGui::End();
 
+		// 先頭のスプライトをgetter/setterで操作する
+		// (呼び出し側では永続的な変数を持たず、その都度getterで受けてsetterで反映する)
+		ImGui::Begin("Sprite");
+		Vector2 spritePosition = sprites[0]->GetPosition();
+		if (ImGui::DragFloat2("Position", &spritePosition.x, 1.0f)) {
+			sprites[0]->SetPosition(spritePosition);
+		}
+		float spriteRotation = sprites[0]->GetRotation();
+		if (ImGui::SliderAngle("Rotation", &spriteRotation)) {
+			sprites[0]->SetRotation(spriteRotation);
+		}
+		Vector4 spriteColor = sprites[0]->GetColor();
+		if (ImGui::ColorEdit4("Color", &spriteColor.x)) {
+			sprites[0]->SetColor(spriteColor);
+		}
+		Vector2 spriteSize = sprites[0]->GetSize();
+		if (ImGui::DragFloat2("Size", &spriteSize.x, 1.0f)) {
+			sprites[0]->SetSize(spriteSize);
+		}
+		Vector2 spriteAnchorPoint = sprites[0]->GetAnchorPoint();
+		if (ImGui::DragFloat2("AnchorPoint", &spriteAnchorPoint.x, 0.01f)) {
+			sprites[0]->SetAnchorPoint(spriteAnchorPoint);
+		}
+		bool spriteIsFlipX = sprites[0]->GetIsFlipX();
+		if (ImGui::Checkbox("FlipX", &spriteIsFlipX)) {
+			sprites[0]->SetIsFlipX(spriteIsFlipX);
+		}
+		bool spriteIsFlipY = sprites[0]->GetIsFlipY();
+		if (ImGui::Checkbox("FlipY", &spriteIsFlipY)) {
+			sprites[0]->SetIsFlipY(spriteIsFlipY);
+		}
+		Vector2 spriteTextureLeftTop = sprites[0]->GetTextureLeftTop();
+		if (ImGui::DragFloat2("TextureLeftTop", &spriteTextureLeftTop.x, 1.0f)) {
+			sprites[0]->SetTextureLeftTop(spriteTextureLeftTop);
+		}
+		Vector2 spriteTextureSize = sprites[0]->GetTextureSize();
+		if (ImGui::DragFloat2("TextureSize", &spriteTextureSize.x, 1.0f)) {
+			sprites[0]->SetTextureSize(spriteTextureSize);
+		}
+		ImGui::End();
+
 		ImGui::ShowDemoWindow();
 		ImGui::Render();
 #endif
@@ -730,9 +698,13 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 		Matrix4x4 uvTransformMatrix = calc::MakeScaleMatrix(uvTransformSprite.scale);
 		uvTransformMatrix = calc::Multiply(uvTransformMatrix, calc::MakeRotateZMatrix(uvTransformSprite.rotate.z));
 		uvTransformMatrix = calc::Multiply(uvTransformMatrix, calc::MakeTranslateMatrix(uvTransformSprite.translate));
-		materialDataSprite->uvTransform = uvTransformMatrix;
+		// スプライトの更新
+		for (Sprite* sprite : sprites) {
+			sprite->SetUVTransform(uvTransformMatrix);
+			sprite->Update();
+		}
 
-		//transform.rotate.y += 0.03f;
+		// transform.rotate.y += 0.03f;
 
 		// ループ外で宣言済みの変数に再代入する(シャドウイング防止)
 		worldMatrix = calc::MakeAffineMatrix(transform.scale, transform.rotate, transform.translate);
@@ -750,15 +722,6 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 		wvpData->WVP = worldViewProjectionMatrix;
 		wvpData->World = worldMatrix;
 		wvpData->WorldInverseTranspose = calc::Transpose(calc::Inverse(worldMatrix));
-
-		Matrix4x4 worldMatrixSprite = calc::MakeAffineMatrix(transformSprite.scale, transformSprite.rotate, transformSprite.translate);
-		Matrix4x4 viewMatrixSprite = calc::MakeIdentity4x4();
-		Matrix4x4 projectionMatrixSprite = calc::MakeOrthographicMatrix(0.0f, 0.0f, float(WinApp::kClientWidth), float(WinApp::kClientHeight), 0.0f, 100.0f);
-		Matrix4x4 worldViewProjectionMatrixSprite = calc::Multiply(worldMatrixSprite, calc::Multiply(viewMatrixSprite, projectionMatrixSprite));
-
-		transformationMatrixDataSprite->WVP = worldViewProjectionMatrixSprite;
-		transformationMatrixDataSprite->World = worldMatrixSprite;
-		transformationMatrixDataSprite->WorldInverseTranspose = calc::Transpose(calc::Inverse(worldMatrixSprite));
 
 		// 描画前処理
 		dxCommon->PreDraw();
@@ -778,14 +741,16 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 
 		commandList->DrawInstanced(UINT(modelData.vertices.size()), 1, 0, 0);
 
-		commandList->SetGraphicsRootDescriptorTable(2, textureSrvHandleGPU);
-		commandList->IASetVertexBuffers(0, 1, &vertexBufferViewSprite);
-		commandList->IASetIndexBuffer(&indexBufferViewSprite);
-		commandList->SetGraphicsRootConstantBufferView(1, transformationMatrixResourceSprite->GetGPUVirtualAddress());
-		commandList->SetGraphicsRootConstantBufferView(0, materialResourceSprite->GetGPUVirtualAddress());
+		// Spriteの描画準備。Spriteの描画に共通のグラフィックスコマンドを積む
+		spriteCommon->DrawCommonSetting();
 
-		// 左上のスプライト描画
-		//commandList->DrawIndexedInstanced(6, 1, 0, 0, 0);
+		// (ルートシグネチャを設定し直すとバインドがリセットされるので、ライトのCBVも設定し直す)
+		commandList->SetGraphicsRootConstantBufferView(3, directionalLightResource->GetGPUVirtualAddress());
+
+		// 全てのSprite個々の描画
+		for (Sprite* sprite : sprites) {
+			sprite->Draw();
+		}
 
 #ifdef USE_IMGUI
 		ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), commandList);
@@ -803,6 +768,12 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 
 	input->Finalize();
 
+	// スプライト解放 (newと逆順に解放する)
+	for (Sprite* sprite : sprites) {
+		delete sprite;
+	}
+	sprites.clear();
+
 	// newで生成した自作クラスのインスタンスをdeleteで解放する
 	delete debugCamera;
 	debugCamera = nullptr;
@@ -812,14 +783,21 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	xAudio2.Reset();
 	SoundUnload(&soundData1);
 
-	if (indexResourceSprite)                  indexResourceSprite->Unmap(0, nullptr);
-	if (transformationMatrixResourceSprite) transformationMatrixResourceSprite->Unmap(0, nullptr);
-	if (vertexResourceSprite)               vertexResourceSprite->Unmap(0, nullptr);
-	if (wvpResource)                         wvpResource->Unmap(0, nullptr);
-	if (materialResource)                    materialResource->Unmap(0, nullptr);
-	if (vertexResource)                      vertexResource->Unmap(0, nullptr);
-	if (directionalLightResource)            directionalLightResource->Unmap(0, nullptr);
-	if (materialResourceSprite)              materialResourceSprite->Unmap(0, nullptr);
+	if (wvpResource)
+		wvpResource->Unmap(0, nullptr);
+	if (materialResource)
+		materialResource->Unmap(0, nullptr);
+	if (vertexResource)
+		vertexResource->Unmap(0, nullptr);
+	if (directionalLightResource)
+		directionalLightResource->Unmap(0, nullptr);
+
+	// スプライト共通部解放 (DirectXCommonを借りているので、DirectXより先に解放する)
+	delete spriteCommon;
+	spriteCommon = nullptr;
+
+	// テクスチャマネージャの終了 (DirectXの終了の前に)
+	TextureManager::GetInstance()->Finalize();
 
 	// DirectX解放
 	delete dxCommon;

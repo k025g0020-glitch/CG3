@@ -1,18 +1,22 @@
 #pragma once
-#include <d3d12.h>
-#include <dxgi1_6.h>
-#include <dxcapi.h>
-#include <wrl.h>
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <d3d12.h>
+#include <dxcapi.h>
+#include <dxgi1_6.h>
 #include <string>
+#include <wrl.h>
 
 #include "WinApp.h"
 #include "externals/DirectXTex/DirectXTex.h"
 
 // DirectX基盤
 class DirectXCommon {
+public: // 定数
+	// 最大SRV数 (最大テクスチャ枚数)
+	static const uint32_t kMaxSRVCount;
+
 public: // メンバ関数
 	// デストラクタ
 	~DirectXCommon();
@@ -39,9 +43,7 @@ public: // メンバ関数
 	ID3D12GraphicsCommandList* GetCommandList() const { return commandList_.Get(); }
 
 	// シェーダーのコンパイル
-	Microsoft::WRL::ComPtr<IDxcBlob> CompileShader(
-		const std::wstring& filePath,
-		const wchar_t* profile);
+	Microsoft::WRL::ComPtr<IDxcBlob> CompileShader(const std::wstring& filePath, const wchar_t* profile);
 
 	/// <summary>
 	/// バッファリソースの生成
@@ -57,14 +59,6 @@ public: // メンバ関数
 	/// テクスチャデータの転送
 	/// </summary>
 	void UploadTextureData(const Microsoft::WRL::ComPtr<ID3D12Resource>& texture, const DirectX::ScratchImage& mipImages);
-
-public: // 静的メンバ関数
-	/// <summary>
-	/// テクスチャファイルの読み込み
-	/// </summary>
-	/// <param name="filePath">テクスチャファイルのパス</param>
-	/// <returns>画像イメージデータ</returns>
-	static DirectX::ScratchImage LoadTexture(const std::string& filePath);
 
 private: // 静的メンバ関数
 	/// <summary>
