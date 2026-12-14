@@ -23,6 +23,8 @@
 #include "SpriteCommon.h"
 #include "Sprite.h"
 #include "TextureManager.h"
+#include "SrvManager.h"
+#include "ImGuiManager.h"
 #include "Object3dCommon.h"
 #include "Object3d.h"
 #include "ModelManager.h"
@@ -30,8 +32,6 @@
 
 #ifdef USE_IMGUI
 #include "externals/imgui/imgui.h"
-#include "externals/imgui/imgui_impl_dx12.h"
-#include "externals/imgui/imgui_impl_win32.h"
 #endif
 
 #pragma comment(lib, "xaudio2.lib")
@@ -220,6 +220,8 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	// ポインタ
 	WinApp* winApp = nullptr;
 	DirectXCommon* dxCommon = nullptr;
+	SrvManager* srvManager = nullptr;
+	ImGuiManager* imguiManager = nullptr;
 	SpriteCommon* spriteCommon = nullptr;
 
 	// WindowsAPIの初期化
@@ -230,8 +232,16 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	dxCommon = new DirectXCommon();
 	dxCommon->Initialize(winApp);
 
-	// テクスチャマネージャの初期化 (DirectXに依存するので、DirectXの初期化の後)
-	TextureManager::GetInstance()->Initialize(dxCommon);
+	// SRVマネージャの初期化
+	srvManager = new SrvManager();
+	srvManager->Initialize(dxCommon);
+
+	// ImGuiマネージャの初期化 (フォント用のSRVをSRVマネージャから確保する)
+	imguiManager = new ImGuiManager();
+	imguiManager->Initialize(winApp, dxCommon, srvManager);
+
+	// テクスチャマネージャの初期化 (DirectXとSRVマネージャに依存するので、その後)
+	TextureManager::GetInstance()->Initialize(dxCommon, srvManager);
 
 	// DirectX基盤から借りる
 	ID3D12GraphicsCommandList* commandList = dxCommon->GetCommandList();
@@ -375,10 +385,10 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 			OutputDebugStringA("Key 0 Released!\n");
 		}
 
+		// ImGui受付開始
+		imguiManager->Begin();
+
 #ifdef USE_IMGUI
-		ImGui_ImplDX12_NewFrame();
-		ImGui_ImplWin32_NewFrame();
-		ImGui::NewFrame();
 
 		ImGui::Begin("Debug Window");
 
@@ -458,8 +468,10 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 		ImGui::End();
 
 		ImGui::ShowDemoWindow();
-		ImGui::Render();
 #endif
+
+		// ImGui受付終了
+		imguiManager->End();
 
 		Matrix4x4 uvTransformMatrix = calc::MakeScaleMatrix(uvTransformSprite.scale);
 		uvTransformMatrix = calc::Multiply(uvTransformMatrix, calc::MakeRotateZMatrix(uvTransformSprite.rotate.z));
@@ -477,6 +489,8 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 
 		// 描画前処理
 		dxCommon->PreDraw();
+		// SRVのデスクリプタヒープをセットする
+		srvManager->PreDraw();
 
 		// 3Dオブジェクトの描画準備。3Dオブジェクトの描画に共通のグラフィックスコマンドを積む
 		object3dCommon->DrawCommonSetting();
@@ -497,19 +511,17 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 			sprite->Draw();
 		}
 
-#ifdef USE_IMGUI
-		ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), commandList);
-#endif
+		// ImGuiの描画
+		imguiManager->Draw();
 
 		// 描画後処理
 		dxCommon->PostDraw();
 	}
 
-#ifdef USE_IMGUI
-	ImGui_ImplDX12_Shutdown();
-	ImGui_ImplWin32_Shutdown();
-	ImGui::DestroyContext();
-#endif
+	// ImGuiマネージャの終了と解放
+	imguiManager->Finalize();
+	delete imguiManager;
+	imguiManager = nullptr;
 
 	input->Finalize();
 
@@ -549,6 +561,10 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 
 	// テクスチャマネージャの終了 (DirectXの終了の前に)
 	TextureManager::GetInstance()->Finalize();
+
+	// SRVマネージャ解放 (テクスチャマネージャとImGuiに貸し出していたので、その後に解放する)
+	delete srvManager;
+	srvManager = nullptr;
 
 	// DirectX解放
 	delete dxCommon;

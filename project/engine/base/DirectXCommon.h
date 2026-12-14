@@ -13,10 +13,6 @@
 
 // DirectX基盤
 class DirectXCommon {
-public: // 定数
-	// 最大SRV数 (最大テクスチャ枚数)
-	static const uint32_t kMaxSRVCount;
-
 public: // メンバ関数
 	// デストラクタ
 	~DirectXCommon();
@@ -28,19 +24,18 @@ public: // メンバ関数
 	// 描画後処理
 	void PostDraw();
 
-	/// <summary>
-	/// SRVの指定番号のCPUデスクリプタハンドルを取得する
-	/// </summary>
-	D3D12_CPU_DESCRIPTOR_HANDLE GetSRVCPUDescriptorHandle(uint32_t index);
-
-	/// <summary>
-	/// SRVの指定番号のGPUデスクリプタハンドルを取得する
-	/// </summary>
-	D3D12_GPU_DESCRIPTOR_HANDLE GetSRVGPUDescriptorHandle(uint32_t index);
-
 	// ゲッター
 	ID3D12Device* GetDevice() const { return device_.Get(); }
 	ID3D12GraphicsCommandList* GetCommandList() const { return commandList_.Get(); }
+	// バックバッファの数 (ImGuiの初期化で使う)
+	UINT GetBackBufferCount() const { return swapChainDesc_.BufferCount; }
+	// RTVのフォーマット (ImGuiの初期化で使う)
+	DXGI_FORMAT GetRtvFormat() const { return rtvDesc_.Format; }
+
+	/// <summary>
+	/// デスクリプタヒープを生成する
+	/// </summary>
+	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE heapType, UINT numDescriptors, bool shaderVisible);
 
 	// シェーダーのコンパイル
 	Microsoft::WRL::ComPtr<IDxcBlob> CompileShader(const std::wstring& filePath, const wchar_t* profile);
@@ -94,17 +89,11 @@ private: // メンバ関数
 	void InitializeScissorRect();
 	// DXCコンパイラの生成
 	void CreateDXCCompiler();
-	// ImGuiの初期化
-	void InitializeImGui();
 	// FPS固定初期化
 	void InitializeFixFPS();
 	// FPS固定更新
 	void UpdateFixFPS();
 
-	/// <summary>
-	/// デスクリプタヒープを生成する
-	/// </summary>
-	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE heapType, UINT numDescriptors, bool shaderVisible);
 	// 深度ステンシル用のテクスチャリソースを生成する
 	Microsoft::WRL::ComPtr<ID3D12Resource> CreateDepthStencilTextureResource(int32_t width, int32_t height);
 
@@ -132,13 +121,11 @@ private: // メンバ変数
 	std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, 2> swapChainResources_;
 
 	// デスクリプタサイズ
-	uint32_t descriptorSizeSRV_ = 0;
 	uint32_t descriptorSizeRTV_ = 0;
 	uint32_t descriptorSizeDSV_ = 0;
 
 	// デスクリプタヒープ
 	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvDescriptorHeap_;
-	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> srvDescriptorHeap_;
 	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> dsvDescriptorHeap_;
 
 	// レンダーターゲットビュー

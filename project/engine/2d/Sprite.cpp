@@ -17,8 +17,8 @@ void Sprite::Initialize(SpriteCommon* spriteCommon, const std::string& textureFi
 	// 座標変換行列データ作成
 	CreateTransformationMatrixData();
 
-	// テクスチャ番号を取得して保存しておく
-	textureIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath(textureFilePath);
+	// テクスチャのファイルパスを保存しておく
+	this->textureFilePath = textureFilePath;
 
 	// テクスチャサイズをイメージに合わせる
 	AdjustTextureSize();
@@ -44,7 +44,7 @@ void Sprite::Update() {
 	}
 
 	// テクスチャのピクセル座標からUV座標を計算する
-	const DirectX::TexMetadata& metadata = TextureManager::GetInstance()->GetMetaData(textureIndex);
+	const DirectX::TexMetadata& metadata = TextureManager::GetInstance()->GetMetaData(textureFilePath);
 	const float textureWidth = static_cast<float>(metadata.width);
 	const float textureHeight = static_cast<float>(metadata.height);
 	float tex_left = textureLeftTop.x / textureWidth;
@@ -118,7 +118,7 @@ void Sprite::Draw() {
 	commandList->SetGraphicsRootConstantBufferView(1, transformationMatrixResource->GetGPUVirtualAddress());
 
 	// SRVのDescriptorTableの先頭を設定
-	commandList->SetGraphicsRootDescriptorTable(2, TextureManager::GetInstance()->GetSrvHandleGPU(textureIndex));
+	commandList->SetGraphicsRootDescriptorTable(2, TextureManager::GetInstance()->GetSrvHandleGPU(textureFilePath));
 
 	// 描画！ (DrawCall/ドローコール)
 	commandList->DrawIndexedInstanced(6, 1, 0, 0, 0);
@@ -180,7 +180,7 @@ void Sprite::CreateTransformationMatrixData() {
 // テクスチャサイズをイメージに合わせる
 void Sprite::AdjustTextureSize() {
 	// テクスチャメタデータを取得
-	const DirectX::TexMetadata& metadata = TextureManager::GetInstance()->GetMetaData(textureIndex);
+	const DirectX::TexMetadata& metadata = TextureManager::GetInstance()->GetMetaData(textureFilePath);
 
 	textureSize.x = static_cast<float>(metadata.width);
 	textureSize.y = static_cast<float>(metadata.height);

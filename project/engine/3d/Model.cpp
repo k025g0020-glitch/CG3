@@ -24,9 +24,6 @@ void Model::Initialize(ModelCommon* modelCommon, const std::string& directorypat
 
 	// テクスチャ読み込み
 	TextureManager::GetInstance()->LoadTexture(modelData.material.textureFilePath);
-	// テクスチャ番号を取得して、メンバ変数に書き込む
-	modelData.material.textureIndex =
-		TextureManager::GetInstance()->GetTextureIndexByFilePath(modelData.material.textureFilePath);
 }
 
 // 描画
@@ -39,7 +36,7 @@ void Model::Draw()
 	// マテリアルCBufferの場所を設定
 	commandList->SetGraphicsRootConstantBufferView(0, materialResource->GetGPUVirtualAddress());
 	// SRVのDescriptorTableの先頭を設定
-	commandList->SetGraphicsRootDescriptorTable(2, TextureManager::GetInstance()->GetSrvHandleGPU(modelData.material.textureIndex));
+	commandList->SetGraphicsRootDescriptorTable(2, TextureManager::GetInstance()->GetSrvHandleGPU(modelData.material.textureFilePath));
 
 	// 描画！ (DrawCall/ドローコール)
 	commandList->DrawInstanced(UINT(modelData.vertices.size()), 1, 0, 0);

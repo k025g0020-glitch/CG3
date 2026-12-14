@@ -6,20 +6,11 @@
 #include "Logger.h"
 #include "StringUtility.h"
 
-#ifdef USE_IMGUI
-#include "externals/imgui/imgui.h"
-#include "externals/imgui/imgui_impl_dx12.h"
-#include "externals/imgui/imgui_impl_win32.h"
-#endif
-
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "dxcompiler.lib")
 
 using namespace Microsoft::WRL;
-
-// 最大SRV数 (最大テクスチャ枚数)
-const uint32_t DirectXCommon::kMaxSRVCount = 512;
 
 // 指定番号のCPUデスクリプタハンドルを取得する
 D3D12_CPU_DESCRIPTOR_HANDLE DirectXCommon::GetCPUDescriptorHandle(const ComPtr<ID3D12DescriptorHeap>& descriptorHeap, uint32_t descriptorSize, uint32_t index) {
@@ -34,12 +25,6 @@ D3D12_GPU_DESCRIPTOR_HANDLE DirectXCommon::GetGPUDescriptorHandle(const ComPtr<I
 	handleGPU.ptr += (descriptorSize * index);
 	return handleGPU;
 }
-
-// SRVの指定番号のCPUデスクリプタハンドルを取得する
-D3D12_CPU_DESCRIPTOR_HANDLE DirectXCommon::GetSRVCPUDescriptorHandle(uint32_t index) { return GetCPUDescriptorHandle(srvDescriptorHeap_, descriptorSizeSRV_, index); }
-
-// SRVの指定番号のGPUデスクリプタハンドルを取得する
-D3D12_GPU_DESCRIPTOR_HANDLE DirectXCommon::GetSRVGPUDescriptorHandle(uint32_t index) { return GetGPUDescriptorHandle(srvDescriptorHeap_, descriptorSizeSRV_, index); }
 
 // デストラクタ
 DirectXCommon::~DirectXCommon() {
@@ -81,8 +66,6 @@ void DirectXCommon::Initialize(WinApp* winApp) {
 	InitializeScissorRect();
 	// DXCコンパイラの生成
 	CreateDXCCompiler();
-	// ImGuiの初期化
-	InitializeImGui();
 }
 
 // 描画前処理
@@ -109,10 +92,6 @@ void DirectXCommon::PreDraw() {
 
 	// 画面全体の深度をクリア
 	commandList_->ClearDepthStencilView(dsvHandle_, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
-
-	// SRV用のデスクリプタヒープを指定する
-	ID3D12DescriptorHeap* descriptorHeaps[] = {srvDescriptorHeap_.Get()};
-	commandList_->SetDescriptorHeaps(1, descriptorHeaps);
 
 	// ビューポート領域の設定
 	commandList_->RSSetViewports(1, &viewport_);
@@ -277,12 +256,10 @@ void DirectXCommon::CreateSwapChain() {
 void DirectXCommon::CreateDescriptorHeaps() {
 	// 各デスクリプタのサイズを取得しておく
 	descriptorSizeRTV_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-	descriptorSizeSRV_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 	descriptorSizeDSV_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
 
 	// 各デスクリプタヒープを生成する
 	rtvDescriptorHeap_ = CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 2, false);
-	srvDescriptorHeap_ = CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kMaxSRVCount, true);
 	dsvDescriptorHeap_ = CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1, false);
 }
 
@@ -364,26 +341,6 @@ void DirectXCommon::CreateDXCCompiler() {
 
 	hr = dxcUtils_->CreateDefaultIncludeHandler(&includeHandler_);
 	assert(SUCCEEDED(hr));
-}
-
-// ImGuiの初期化
-void DirectXCommon::InitializeImGui() {
-#ifdef USE_IMGUI
-	// バージョンチェック
-	IMGUI_CHECKVERSION();
-	// コンテキストの生成
-	ImGui::CreateContext();
-	// スタイルの設定
-	ImGui::StyleColorsDark();
-	// Win32用の初期化
-	ImGui_ImplWin32_Init(winApp_->GetHwnd());
-	// DirectX12用の初期化
-	ImGui_ImplDX12_Init(
-	    device_.Get(), swapChainDesc_.BufferCount, rtvDesc_.Format, srvDescriptorHeap_.Get(), srvDescriptorHeap_->GetCPUDescriptorHandleForHeapStart(),
-	    srvDescriptorHeap_->GetGPUDescriptorHandleForHeapStart());
-	ImGuiIO& io = ImGui::GetIO();
-	io.Fonts->Build();
-#endif
 }
 
 // デスクリプタヒープを生成する
