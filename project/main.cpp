@@ -17,6 +17,9 @@
 #include "DirectXCommon.h"
 #include "Input.h"
 #include "Logger.h"
+#include "ModelManager.h"
+#include "Object3d.h"
+#include "Object3dCommon.h"
 #include "Sprite.h"
 #include "SpriteCommon.h"
 #include "StringUtility.h"
@@ -184,136 +187,6 @@ static LONG WINAPI ExportDump(EXCEPTION_POINTERS* exception) {
 	return EXCEPTION_EXECUTE_HANDLER;
 }
 
-struct VertexData {
-	Vector4 position;
-	Vector2 texcoord;
-	Vector3 normal;
-};
-
-struct MaterialData {
-	std::string textureFilePath;
-};
-
-struct ModelData {
-	std::vector<VertexData> vertices;
-	MaterialData material;
-};
-
-struct Material {
-	Vector4 color;
-	int32_t enableLighting;
-	float padding[3];
-	Matrix4x4 uvTransform;
-};
-
-struct DirectionalLight {
-	float color[4];
-	float direction[3];
-	float intensity;
-};
-
-struct TransformationMatrix {
-	Matrix4x4 WVP;
-	Matrix4x4 World;
-	Matrix4x4 WorldInverseTranspose;
-};
-
-MaterialData LoadMaterialTemplateFile(const std::string& directoryPath, const std::string& filename) {
-	// 1. 中で必要となる変数の宣言
-	MaterialData materialData; // 構築するMaterialData
-	std::string line;          // ファイルから読んだ1行を格納するもの
-
-	// 2. ファイルを開く
-	std::ifstream file(directoryPath + "/" + filename); // ファイルを開く
-	assert(file.is_open());                             // とりあえず開けなかったら止める
-
-	// 3. 実際にファイルを読み、MaterialDataを構築していく
-	while (std::getline(file, line)) {
-		std::string identifier;
-		std::istringstream s(line);
-		s >> identifier;
-
-		// identifierに応じた処理
-		if (identifier == "map_Kd") {
-			std::string textureFilename;
-			s >> textureFilename;
-			// 連結してファイルパスにする
-			materialData.textureFilePath = directoryPath + "/" + textureFilename;
-		}
-	}
-
-	// 4. MaterialData を返す
-	return materialData;
-}
-
-ModelData LoadObjFile(const std::string& directoryPath, const std::string& filename) {
-	ModelData modelData;
-	std::vector<Vector4> positions;
-	std::vector<Vector3> normals;
-	std::vector<Vector2> texcoords;
-	std::string line;
-
-	std::ifstream file(directoryPath + "/" + filename);
-	assert(file.is_open());
-
-	while (std::getline(file, line)) {
-		std::string identifier;
-		std::istringstream s(line);
-		s >> identifier; // 先頭の識別子を読む
-
-		if (identifier == "v") {
-			Vector4 position;
-			s >> position.x >> position.y >> position.z;
-			position.w = 1.0f;
-			position.x *= -1.0f;
-			positions.push_back(position);
-		} else if (identifier == "vt") {
-			Vector2 texcoord;
-			s >> texcoord.x >> texcoord.y;
-			texcoord.y = 1.0f - texcoord.y;
-			texcoords.push_back(texcoord);
-		} else if (identifier == "vn") {
-			Vector3 normal;
-			s >> normal.x >> normal.y >> normal.z;
-			normals.push_back(normal);
-			normal.x *= -1.0f;
-		} else if (identifier == "f") {
-			VertexData triangle[3];
-			// 面は三角形限定。その他は未対応
-			for (int32_t faceVertex = 0; faceVertex < 3; ++faceVertex) {
-				std::string vertexDefinition;
-				s >> vertexDefinition;
-
-				// 頂点の要素へのIndexは「位置/UV/法線」で格納されているので、分解してIndexを取得する
-				std::istringstream v(vertexDefinition);
-				uint32_t elementIndices[3];
-				for (int32_t element = 0; element < 3; ++element) {
-					std::string index;
-					std::getline(v, index, '/'); // /区切りでインデックスを読んでいく
-					elementIndices[element] = std::stoi(index);
-				}
-
-				// 要素へのIndexから、実際の要素の値を取得して、頂点を構築する
-				Vector4 position = positions[elementIndices[0] - 1];
-				Vector2 texcoord = texcoords[elementIndices[1] - 1];
-				Vector3 normal = normals[elementIndices[2] - 1];
-				triangle[faceVertex] = {position, texcoord, normal};
-			}
-			modelData.vertices.push_back(triangle[2]);
-			modelData.vertices.push_back(triangle[1]);
-			modelData.vertices.push_back(triangle[0]);
-		} else if (identifier == "mtllib") { // ★【追加】 mtllibの解析処理
-			// materialTemplateLibraryファイルの名前を取得する
-			std::string materialFilename;
-			s >> materialFilename;
-			// 基本的にobjファイルと同一階層にmtlは存在させるので、ディレクトリ名とファイル名を渡す
-			modelData.material = LoadMaterialTemplateFile(directoryPath, materialFilename);
-		}
-	}
-
-	return modelData;
-}
-
 int enemyHp = 100;
 std::string texturePath = "resources/uvChecker.png";
 std::wstring wstringValue = L"テスト";
@@ -345,7 +218,6 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	TextureManager::GetInstance()->Initialize(dxCommon);
 
 	// DirectX基盤から借りる
-	ID3D12Device* device = dxCommon->GetDevice();
 	ID3D12GraphicsCommandList* commandList = dxCommon->GetCommandList();
 
 	// 自作クラスのインスタンスをnewで動的に生成する
@@ -358,6 +230,14 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	// スプライト共通部の初期化
 	spriteCommon = new SpriteCommon();
 	spriteCommon->Initialize(dxCommon);
+
+	// 3Dオブジェクト共通部の初期化
+	Object3dCommon* object3dCommon = nullptr;
+	object3dCommon = new Object3dCommon();
+	object3dCommon->Initialize(dxCommon);
+
+	// 3Dモデルマネージャの初期化 (DirectXに依存するので、DirectXの初期化の後)
+	ModelManager::GetInstance()->Initialize(dxCommon);
 
 #pragma endregion 基盤システムの初期化
 
@@ -375,114 +255,15 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	// 音声再生
 	// SoundPlayWave(xAudio2.Get(), soundData1);
 
-	ComPtr<IDxcBlob> vertexShaderBlob = dxCommon->CompileShader(L"resources/shaders/Object3d.VS.hlsl", L"vs_6_0");
-	ComPtr<IDxcBlob> pixelShaderBlob = dxCommon->CompileShader(L"resources/shaders/Object3d.PS.hlsl", L"ps_6_0");
-
-	D3D12_DESCRIPTOR_RANGE descriptorRange[1] = {};
-	descriptorRange[0].BaseShaderRegister = 0;
-	descriptorRange[0].NumDescriptors = 1;
-	descriptorRange[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-	descriptorRange[0].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-
-	D3D12_ROOT_PARAMETER rootParameters[4] = {};
-
-	rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-	rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-	rootParameters[0].Descriptor.ShaderRegister = 0;
-
-	rootParameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-	rootParameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
-	rootParameters[1].Descriptor.ShaderRegister = 1;
-
-	rootParameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-	rootParameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-	rootParameters[2].DescriptorTable.pDescriptorRanges = descriptorRange;
-	rootParameters[2].DescriptorTable.NumDescriptorRanges = _countof(descriptorRange);
-
-	rootParameters[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-	rootParameters[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-	rootParameters[3].Descriptor.ShaderRegister = 2;
-
-	D3D12_ROOT_SIGNATURE_DESC descriptionRootSignature{};
-	descriptionRootSignature.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-	descriptionRootSignature.pParameters = rootParameters;
-	descriptionRootSignature.NumParameters = _countof(rootParameters);
-
-	D3D12_STATIC_SAMPLER_DESC staticSamplers[1] = {};
-	staticSamplers[0].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-	staticSamplers[0].AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-	staticSamplers[0].AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-	staticSamplers[0].AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-	staticSamplers[0].ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
-	staticSamplers[0].MaxLOD = D3D12_FLOAT32_MAX;
-	staticSamplers[0].ShaderRegister = 0;
-	staticSamplers[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-	descriptionRootSignature.pStaticSamplers = staticSamplers;
-	descriptionRootSignature.NumStaticSamplers = _countof(staticSamplers);
-
-	ComPtr<ID3DBlob> signatureBlob = nullptr;
-	ComPtr<ID3DBlob> errorBlob = nullptr;
-	hr = D3D12SerializeRootSignature(&descriptionRootSignature, D3D_ROOT_SIGNATURE_VERSION_1, &signatureBlob, &errorBlob);
-	if (FAILED(hr)) {
-		Logger::Log(reinterpret_cast<char*>(errorBlob->GetBufferPointer()));
-		assert(false);
-	}
-
-	ComPtr<ID3D12RootSignature> rootSignature = nullptr;
-	hr = device->CreateRootSignature(0, signatureBlob->GetBufferPointer(), signatureBlob->GetBufferSize(), IID_PPV_ARGS(&rootSignature));
-	assert(SUCCEEDED(hr));
-
-	// モデル読み込み
-	ModelData modelData = LoadObjFile("resources", "plane.obj");
-
-	// 頂点リソースを作る
-	ComPtr<ID3D12Resource> vertexResource = dxCommon->CreateBufferResource(sizeof(VertexData) * modelData.vertices.size());
-
-	// 頂点バッファビューを作成する
-	D3D12_VERTEX_BUFFER_VIEW vertexBufferView{};
-	vertexBufferView.BufferLocation = vertexResource->GetGPUVirtualAddress();            // リソースの先頭のアドレスから使う
-	vertexBufferView.SizeInBytes = UINT(sizeof(VertexData) * modelData.vertices.size()); // 使用するリソースのサイズは頂点のサイズ
-	vertexBufferView.StrideInBytes = sizeof(VertexData);                                 // 1頂点あたりのサイズ
-
-	// 頂点リソースにデータを書き込む
-	VertexData* vertexData = nullptr;
-	vertexResource->Map(0, nullptr, reinterpret_cast<void**>(&vertexData));                             // 書き込むためのアドレスを取得
-	std::memcpy(vertexData, modelData.vertices.data(), sizeof(VertexData) * modelData.vertices.size()); // 頂点データをリソースにコピー
-
-	// --- マテリアル用のリソースバッファを作成 ---
-	ComPtr<ID3D12Resource> materialResource = nullptr;
-	D3D12_HEAP_PROPERTIES materialHeapProperties{};
-	materialHeapProperties.Type = D3D12_HEAP_TYPE_UPLOAD;
-
-	D3D12_RESOURCE_DESC materialResourceDesc{};
-	materialResourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-	materialResourceDesc.Width = sizeof(Material);
-	materialResourceDesc.Height = 1;
-	materialResourceDesc.DepthOrArraySize = 1;
-	materialResourceDesc.MipLevels = 1;
-	materialResourceDesc.SampleDesc.Count = 1;
-	materialResourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-	hr = device->CreateCommittedResource(&materialHeapProperties, D3D12_HEAP_FLAG_NONE, &materialResourceDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&materialResource));
-	assert(SUCCEEDED(hr));
-
-	Material* materialData = nullptr;
-	hr = materialResource->Map(0, nullptr, reinterpret_cast<void**>(&materialData));
-	assert(SUCCEEDED(hr));
-
-	materialData->color = {1.0f, 1.0f, 1.0f, 1.0f};
-	materialData->enableLighting = true;
-
-	materialData->uvTransform = calc::MakeIdentity4x4();
-
 	Transform uvTransformSprite{
 	    {1.0f, 1.0f, 1.0f},
 	    {0.0f, 0.0f, 0.0f},
 	    {0.0f, 0.0f, 0.0f},
 	};
 
-	ComPtr<ID3D12Resource> directionalLightResource = dxCommon->CreateBufferResource(sizeof(DirectionalLight));
-	DirectionalLight* directionalLightData = nullptr;
+	// スプライト用の平行光源 (スプライトのシェーダーもライトのCBVを参照するため、バインド用に用意しておく)
+	ComPtr<ID3D12Resource> directionalLightResource = dxCommon->CreateBufferResource(sizeof(Object3d::DirectionalLight));
+	Object3d::DirectionalLight* directionalLightData = nullptr;
 	hr = directionalLightResource->Map(0, nullptr, reinterpret_cast<void**>(&directionalLightData));
 	assert(SUCCEEDED(hr));
 	// デフォルト値の設定（真上から白いライト）
@@ -500,11 +281,6 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	const std::string monsterBallPath = "resources/monsterBall.png";
 	TextureManager::GetInstance()->LoadTexture(uvCheckerPath);
 	TextureManager::GetInstance()->LoadTexture(monsterBallPath);
-	TextureManager::GetInstance()->LoadTexture(modelData.material.textureFilePath);
-
-	// モデル描画用に、テクスチャ番号からGPUハンドルを取得しておく
-	D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU = TextureManager::GetInstance()->GetSrvHandleGPU(TextureManager::GetInstance()->GetTextureIndexByFilePath(uvCheckerPath));
-	D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU2 = TextureManager::GetInstance()->GetSrvHandleGPU(TextureManager::GetInstance()->GetTextureIndexByFilePath(modelData.material.textureFilePath));
 
 #pragma region 最初のシーンの初期化
 
@@ -519,89 +295,40 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 		sprites.push_back(sprite);
 	}
 
+	// .objファイルからモデルを読み込む (見た目)
+	ModelManager::GetInstance()->LoadModel("plane.obj");
+	ModelManager::GetInstance()->LoadModel("axis.obj");
+	ModelManager::GetInstance()->LoadModel("multiMesh.obj");
+
+	// 3Dオブジェクトの初期化 (配置)
+	// 異なるモデルを、それぞれ別の位置に配置する
+	struct ObjectSetting {
+		std::string modelFilePath;
+		Vector3 scale;
+		Vector3 rotate;
+		Vector3 translate;
+	};
+	const ObjectSetting objectSettings[] = {
+	    {"plane.obj",     {0.7f, 0.7f, 0.7f}, {0.0f, 0.0f, 0.0f}, {-2.8f, 0.0f, 0.0f}},
+	    {"axis.obj",      {1.0f, 1.0f, 1.0f}, {0.3f, 0.5f, 0.0f}, {1.0f, -1.8f, 0.0f}},
+	    {"multiMesh.obj", {0.6f, 0.6f, 0.6f}, {0.0f, 0.3f, 0.0f}, {2.6f, 0.2f, 0.0f} },
+	};
+
+	std::vector<Object3d*> object3ds;
+	for (const ObjectSetting& setting : objectSettings) {
+		Object3d* object3d = new Object3d();
+		object3d->Initialize(object3dCommon);
+		// 初期化済みの3Dオブジェクトにモデルを紐づける
+		object3d->SetModel(setting.modelFilePath);
+		object3d->SetScale(setting.scale);
+		object3d->SetRotate(setting.rotate);
+		object3d->SetTranslate(setting.translate);
+		object3ds.push_back(object3d);
+	}
+
 #pragma endregion 最初のシーンの初期化
 
-	ComPtr<ID3D12Resource> wvpResource = dxCommon->CreateBufferResource(sizeof(TransformationMatrix));
-	TransformationMatrix* wvpData = nullptr;
-	wvpResource->Map(0, nullptr, reinterpret_cast<void**>(&wvpData));
-	wvpData->WVP = calc::MakeIdentity4x4();
-	wvpData->World = calc::MakeIdentity4x4();
-	wvpData->WorldInverseTranspose = calc::MakeIdentity4x4();
-
-	Transform transform{
-	    {1.0f, 1.0f, 1.0f},
-        {0.0f, 0.0f, 0.0f},
-        {0.0f, 0.0f, 0.0f}
-    };
-
-	Matrix4x4 worldMatrix = calc::MakeAffineMatrix(transform.scale, transform.rotate, transform.translate);
-
-	Transform cameraTransform{
-	    {1.0f, 1.0f, 1.0f  },
-        {0.0f, 0.0f, 0.0f  },
-        {0.0f, 0.0f, -10.0f}
-    };
-	Matrix4x4 viewMatrix = calc::Inverse(calc::MakeAffineMatrix(cameraTransform.scale, cameraTransform.rotate, cameraTransform.translate));
-	Matrix4x4 projectionMatrix = calc::MakePerspectiveFovMatrix(0.45f, float(WinApp::kClientWidth) / float(WinApp::kClientHeight), 0.1f, 100.0f);
-	Matrix4x4 worldViewProjectionMatrix = calc::Multiply(worldMatrix, calc::Multiply(viewMatrix, projectionMatrix));
-
-	D3D12_INPUT_ELEMENT_DESC inputElementDescs[3] = {};
-	inputElementDescs[0].SemanticName = "POSITION";
-	inputElementDescs[0].SemanticIndex = 0;
-	inputElementDescs[0].Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
-	inputElementDescs[0].AlignedByteOffset = D3D12_APPEND_ALIGNED_ELEMENT;
-
-	inputElementDescs[1].SemanticName = "TEXCOORD";
-	inputElementDescs[1].SemanticIndex = 0;
-	inputElementDescs[1].Format = DXGI_FORMAT_R32G32_FLOAT;
-	inputElementDescs[1].AlignedByteOffset = D3D12_APPEND_ALIGNED_ELEMENT;
-
-	inputElementDescs[2].SemanticName = "NORMAL";
-	inputElementDescs[2].SemanticIndex = 0;
-	inputElementDescs[2].Format = DXGI_FORMAT_R32G32B32_FLOAT;
-	inputElementDescs[2].AlignedByteOffset = D3D12_APPEND_ALIGNED_ELEMENT;
-
-	D3D12_INPUT_LAYOUT_DESC inputLayoutDesc{};
-	inputLayoutDesc.pInputElementDescs = inputElementDescs;
-	inputLayoutDesc.NumElements = _countof(inputElementDescs);
-
-	D3D12_BLEND_DESC blendDesc{};
-	blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-
-	D3D12_RASTERIZER_DESC rasterizerDesc{};
-	rasterizerDesc.CullMode = D3D12_CULL_MODE_BACK;
-	rasterizerDesc.FillMode = D3D12_FILL_MODE_SOLID;
-
-	D3D12_GRAPHICS_PIPELINE_STATE_DESC graphicsPipelineStateDesc{};
-	graphicsPipelineStateDesc.pRootSignature = rootSignature.Get();
-	graphicsPipelineStateDesc.InputLayout = inputLayoutDesc;
-	graphicsPipelineStateDesc.VS = {vertexShaderBlob->GetBufferPointer(), vertexShaderBlob->GetBufferSize()};
-	graphicsPipelineStateDesc.PS = {pixelShaderBlob->GetBufferPointer(), pixelShaderBlob->GetBufferSize()};
-	graphicsPipelineStateDesc.BlendState = blendDesc;
-	graphicsPipelineStateDesc.RasterizerState = rasterizerDesc;
-
-	graphicsPipelineStateDesc.NumRenderTargets = 1;
-	graphicsPipelineStateDesc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
-
-	D3D12_DEPTH_STENCIL_DESC depthStencilDesc{};
-	depthStencilDesc.DepthEnable = TRUE;
-	depthStencilDesc.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
-	depthStencilDesc.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
-
-	graphicsPipelineStateDesc.DepthStencilState = depthStencilDesc;
-	graphicsPipelineStateDesc.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
-
-	graphicsPipelineStateDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-	graphicsPipelineStateDesc.SampleDesc.Count = 1;
-	graphicsPipelineStateDesc.SampleMask = D3D12_DEFAULT_SAMPLE_MASK;
-
-	ComPtr<ID3D12PipelineState> graphicsPipelineState = nullptr;
-	hr = device->CreateGraphicsPipelineState(&graphicsPipelineStateDesc, IID_PPV_ARGS(&graphicsPipelineState));
-	assert(SUCCEEDED(hr));
-
 	Logger::Log(StringUtility::ConvertString(std::format(L"WSTRING{}\n", wstringValue)));
-
-	bool useMonsterBall = false;
 
 	bool isDebugCameraActive = false;
 
@@ -638,12 +365,6 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 		ImGui::NewFrame();
 
 		ImGui::Begin("Debug Window");
-		ImGui::DragFloat3("Camera Position", &cameraTransform.translate.x, 0.1f);
-		ImGui::DragFloat3("Sphere Rotation", &transform.rotate.x, 0.01f);
-		ImGui::Checkbox("useMonsterBall", &useMonsterBall);
-		ImGui::ColorEdit4("Light Color", directionalLightData->color);
-		ImGui::SliderFloat3("Light Direction", directionalLightData->direction, -1.0f, 1.0f);
-		ImGui::SliderFloat("Intensity", &directionalLightData->intensity, 0.0f, 5.0f);
 
 		ImGui::DragFloat2("UVTranslate", &uvTransformSprite.translate.x, 0.01f, -10.0f, 10.0f);
 		ImGui::DragFloat2("UVScale", &uvTransformSprite.scale.x, 0.01f, -10.0f, 10.0f);
@@ -691,6 +412,31 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 		}
 		ImGui::End();
 
+		// 3Dオブジェクトをgetter/setterで操作する
+		// (呼び出し側では永続的な変数を持たず、その都度getterで受けてsetterで反映する)
+		ImGui::Begin("Object3d");
+		for (size_t i = 0; i < object3ds.size(); ++i) {
+			// 同じラベルのウィジェットを区別するためにIDを積む
+			ImGui::PushID(static_cast<int>(i));
+			if (ImGui::TreeNode(objectSettings[i].modelFilePath.c_str())) {
+				Vector3 objectScale = object3ds[i]->GetScale();
+				if (ImGui::DragFloat3("Scale", &objectScale.x, 0.01f)) {
+					object3ds[i]->SetScale(objectScale);
+				}
+				Vector3 objectRotate = object3ds[i]->GetRotate();
+				if (ImGui::SliderAngle("RotateX", &objectRotate.x) | ImGui::SliderAngle("RotateY", &objectRotate.y) | ImGui::SliderAngle("RotateZ", &objectRotate.z)) {
+					object3ds[i]->SetRotate(objectRotate);
+				}
+				Vector3 objectTranslate = object3ds[i]->GetTranslate();
+				if (ImGui::DragFloat3("Translate", &objectTranslate.x, 0.01f)) {
+					object3ds[i]->SetTranslate(objectTranslate);
+				}
+				ImGui::TreePop();
+			}
+			ImGui::PopID();
+		}
+		ImGui::End();
+
 		ImGui::ShowDemoWindow();
 		ImGui::Render();
 #endif
@@ -704,42 +450,21 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 			sprite->Update();
 		}
 
-		// transform.rotate.y += 0.03f;
-
-		// ループ外で宣言済みの変数に再代入する(シャドウイング防止)
-		worldMatrix = calc::MakeAffineMatrix(transform.scale, transform.rotate, transform.translate);
-
-		if (isDebugCameraActive) {
-			viewMatrix = debugCamera->GetViewMatrix();
-			projectionMatrix = debugCamera->GetProjectionMatrix();
-		} else {
-			viewMatrix = calc::Inverse(calc::MakeAffineMatrix(cameraTransform.scale, cameraTransform.rotate, cameraTransform.translate));
-			projectionMatrix = calc::MakePerspectiveFovMatrix(0.45f, float(WinApp::kClientWidth) / float(WinApp::kClientHeight), 0.1f, 100.0f);
+		// 3Dオブジェクトの更新
+		for (Object3d* object3d : object3ds) {
+			object3d->Update();
 		}
-
-		worldViewProjectionMatrix = calc::Multiply(worldMatrix, calc::Multiply(viewMatrix, projectionMatrix));
-
-		wvpData->WVP = worldViewProjectionMatrix;
-		wvpData->World = worldMatrix;
-		wvpData->WorldInverseTranspose = calc::Transpose(calc::Inverse(worldMatrix));
 
 		// 描画前処理
 		dxCommon->PreDraw();
 
-		commandList->SetGraphicsRootSignature(rootSignature.Get());
-		commandList->SetPipelineState(graphicsPipelineState.Get());
+		// 3Dオブジェクトの描画準備。3Dオブジェクトの描画に共通のグラフィックスコマンドを積む
+		object3dCommon->DrawCommonSetting();
 
-		commandList->SetGraphicsRootConstantBufferView(3, directionalLightResource->GetGPUVirtualAddress());
-
-		commandList->IASetVertexBuffers(0, 1, &vertexBufferView);
-		commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-
-		commandList->SetGraphicsRootConstantBufferView(0, materialResource->GetGPUVirtualAddress());
-		commandList->SetGraphicsRootConstantBufferView(1, wvpResource->GetGPUVirtualAddress());
-
-		commandList->SetGraphicsRootDescriptorTable(2, useMonsterBall ? textureSrvHandleGPU2 : textureSrvHandleGPU);
-
-		commandList->DrawInstanced(UINT(modelData.vertices.size()), 1, 0, 0);
+		// 全てのObject3d個々の描画
+		for (Object3d* object3d : object3ds) {
+			object3d->Draw();
+		}
 
 		// Spriteの描画準備。Spriteの描画に共通のグラフィックスコマンドを積む
 		spriteCommon->DrawCommonSetting();
@@ -768,6 +493,12 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 
 	input->Finalize();
 
+	// 3Dオブジェクト解放 (newと逆順に解放する)
+	for (Object3d* object3d : object3ds) {
+		delete object3d;
+	}
+	object3ds.clear();
+
 	// スプライト解放 (newと逆順に解放する)
 	for (Sprite* sprite : sprites) {
 		delete sprite;
@@ -783,14 +514,15 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	xAudio2.Reset();
 	SoundUnload(&soundData1);
 
-	if (wvpResource)
-		wvpResource->Unmap(0, nullptr);
-	if (materialResource)
-		materialResource->Unmap(0, nullptr);
-	if (vertexResource)
-		vertexResource->Unmap(0, nullptr);
 	if (directionalLightResource)
 		directionalLightResource->Unmap(0, nullptr);
+
+	// 3Dモデルマネージャの終了 (DirectXの終了の前に)
+	ModelManager::GetInstance()->Finalize();
+
+	// 3Dオブジェクト共通部解放 (DirectXCommonを借りているので、DirectXより先に解放する)
+	delete object3dCommon;
+	object3dCommon = nullptr;
 
 	// スプライト共通部解放 (DirectXCommonを借りているので、DirectXより先に解放する)
 	delete spriteCommon;
