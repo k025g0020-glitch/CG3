@@ -95,8 +95,8 @@ private: // メンバ変数
 	// サイズ
 	Vector2 size = {640.0f, 360.0f};
 
-	// テクスチャ番号 (毎フレーム文字列で検索しないよう、初期化時に保存しておく)
-	uint32_t textureIndex = 0;
+	// テクスチャのファイルパス (TextureManagerのキー)
+	std::string textureFilePath;
 
 	// アンカーポイント
 	Vector2 anchorPoint = {0.0f, 0.0f};

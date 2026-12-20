@@ -1,66 +1,66 @@
 #define _USE_MATH_DEFINES
-#include <cassert>
 #include <cmath>
-#include <cstdint>
 #include <d3d12.h>
-#include <dbghelp.h>
+#include <cassert>
+#include <string>
 #include <format>
+#include <cstdint>
+#include <dbghelp.h>
+#include <strsafe.h>
 #include <fstream>
 #include <sstream>
-#include <string>
-#include <strsafe.h>
 #include <wrl.h>
 #include <xaudio2.h>
 
-#include "D3DResourceLeakChecker.h"
-#include "DebugCamera.h"
-#include "DirectXCommon.h"
-#include "Input.h"
-#include "Logger.h"
-#include "ModelManager.h"
-#include "Object3d.h"
-#include "Object3dCommon.h"
-#include "Sprite.h"
-#include "SpriteCommon.h"
-#include "StringUtility.h"
-#include "TextureManager.h"
 #include "WinApp.h"
+#include "DirectXCommon.h"
+#include "D3DResourceLeakChecker.h"
+#include "Logger.h"
+#include "StringUtility.h"
+#include "Input.h"
 #include "calc.h"
+#include "DebugCamera.h"
+#include "SpriteCommon.h"
+#include "Sprite.h"
+#include "TextureManager.h"
+#include "SrvManager.h"
+#include "ImGuiManager.h"
+#include "Object3dCommon.h"
+#include "Object3d.h"
+#include "ModelManager.h"
 #include <vector>
-
-#ifdef USE_IMGUI
-#include "externals/imgui/imgui.h"
-#include "externals/imgui/imgui_impl_dx12.h"
-#include "externals/imgui/imgui_impl_win32.h"
-#endif
 
 #pragma comment(lib, "xaudio2.lib")
 #pragma comment(lib, "dxguid.lib")
-#pragma comment(lib, "d3d12.lib")
-#pragma comment(lib, "Dbghelp.lib")
+#pragma comment(lib,"d3d12.lib")
+#pragma comment(lib,"Dbghelp.lib")
 
 using Microsoft::WRL::ComPtr;
 
 // チャンクヘッダ
-struct ChunkHeader {
-	char id[4];   // チャンク毎のID
-	int32_t size; // チャンクサイズ
+struct ChunkHeader
+{
+	char id[4];    // チャンク毎のID
+	int32_t size;  // チャンクサイズ
 };
 
 // RIFFヘッダチャンク
-struct RiffHeader {
+struct RiffHeader
+{
 	ChunkHeader chunk; // "RIFF"
 	char type[4];      // "WAVE"
 };
 
 // FMTチャンク
-struct FormatChunk {
+struct FormatChunk
+{
 	ChunkHeader chunk; // "fmt "
 	WAVEFORMATEX fmt;  // 波形フォーマット
 };
 
 // 音声データ
-struct SoundData {
+struct SoundData
+{
 	// 波形フォーマット
 	WAVEFORMATEX wfex;
 	// バッファの先頭アドレス
@@ -69,7 +69,8 @@ struct SoundData {
 	unsigned int bufferSize;
 };
 
-SoundData SoundLoadWave(const char* filename) {
+SoundData SoundLoadWave(const char* filename)
+{
 	// ファイル入力ストリームのインスタンス
 	std::ifstream file;
 	// .wavファイルをバイナリモードで開く
@@ -134,7 +135,8 @@ SoundData SoundLoadWave(const char* filename) {
 }
 
 // 音声データ解放
-void SoundUnload(SoundData* soundData) {
+void SoundUnload(SoundData* soundData)
+{
 	// バッファのメモリを解放
 	delete[] soundData->pBuffer;
 
@@ -167,22 +169,32 @@ static LONG WINAPI ExportDump(EXCEPTION_POINTERS* exception) {
 	SYSTEMTIME time;
 	GetLocalTime(&time);
 
-	wchar_t filePath[MAX_PATH] = {0};
+	wchar_t filePath[MAX_PATH] = { 0 };
 	CreateDirectory(L"./Dumps", nullptr);
 
-	StringCchPrintfW(filePath, MAX_PATH, L"./Dumps/%04d-%02d%02d-%02d%02d%02d.dmp", time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond);
+	StringCchPrintfW(
+		filePath, MAX_PATH, L"./Dumps/%04d-%02d%02d-%02d%02d%02d.dmp",
+		time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond
+	);
 
-	HANDLE dumpFileHandle = CreateFile(filePath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_WRITE | FILE_SHARE_READ, 0, CREATE_ALWAYS, 0, 0);
+	HANDLE dumpFileHandle = CreateFile(
+		filePath, GENERIC_READ | GENERIC_WRITE,
+		FILE_SHARE_WRITE | FILE_SHARE_READ,
+		0, CREATE_ALWAYS, 0, 0
+	);
 
 	DWORD processId = GetCurrentProcessId();
 	DWORD threadId = GetCurrentThreadId();
 
-	MINIDUMP_EXCEPTION_INFORMATION minidumpInformation{0};
+	MINIDUMP_EXCEPTION_INFORMATION minidumpInformation{ 0 };
 	minidumpInformation.ThreadId = threadId;
 	minidumpInformation.ExceptionPointers = exception;
 	minidumpInformation.ClientPointers = TRUE;
 
-	MiniDumpWriteDump(GetCurrentProcess(), processId, dumpFileHandle, MiniDumpNormal, &minidumpInformation, nullptr, nullptr);
+	MiniDumpWriteDump(
+		GetCurrentProcess(), processId, dumpFileHandle,
+		MiniDumpNormal, &minidumpInformation, nullptr, nullptr
+	);
 
 	return EXCEPTION_EXECUTE_HANDLER;
 }
@@ -204,6 +216,8 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	// ポインタ
 	WinApp* winApp = nullptr;
 	DirectXCommon* dxCommon = nullptr;
+	SrvManager* srvManager = nullptr;
+	ImGuiManager* imguiManager = nullptr;
 	SpriteCommon* spriteCommon = nullptr;
 
 	// WindowsAPIの初期化
@@ -214,8 +228,16 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	dxCommon = new DirectXCommon();
 	dxCommon->Initialize(winApp);
 
-	// テクスチャマネージャの初期化 (DirectXに依存するので、DirectXの初期化の後)
-	TextureManager::GetInstance()->Initialize(dxCommon);
+	// SRVマネージャの初期化
+	srvManager = new SrvManager();
+	srvManager->Initialize(dxCommon);
+
+	// ImGuiマネージャの初期化 (フォント用のSRVをSRVマネージャから確保する)
+	imguiManager = new ImGuiManager();
+	imguiManager->Initialize(winApp, dxCommon, srvManager);
+
+	// テクスチャマネージャの初期化 (DirectXとSRVマネージャに依存するので、その後)
+	TextureManager::GetInstance()->Initialize(dxCommon, srvManager);
 
 	// DirectX基盤から借りる
 	ID3D12GraphicsCommandList* commandList = dxCommon->GetCommandList();
@@ -253,12 +275,12 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	SoundData soundData1 = SoundLoadWave("Resources/Alarm01.wav");
 
 	// 音声再生
-	// SoundPlayWave(xAudio2.Get(), soundData1);
+	//SoundPlayWave(xAudio2.Get(), soundData1);
 
 	Transform uvTransformSprite{
-	    {1.0f, 1.0f, 1.0f},
-	    {0.0f, 0.0f, 0.0f},
-	    {0.0f, 0.0f, 0.0f},
+		{ 1.0f, 1.0f, 1.0f },
+		{ 0.0f, 0.0f, 0.0f },
+		{ 0.0f, 0.0f, 0.0f },
 	};
 
 	// スプライト用の平行光源 (スプライトのシェーダーもライトのCBVを参照するため、バインド用に用意しておく)
@@ -290,8 +312,8 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	for (uint32_t i = 0; i < 5; ++i) {
 		Sprite* sprite = new Sprite();
 		sprite->Initialize(spriteCommon, (i % 2 == 0) ? uvCheckerPath : monsterBallPath);
-		sprite->SetPosition({200.0f * static_cast<float>(i), 0.0f});
-		sprite->SetSize({160.0f, 90.0f});
+		sprite->SetPosition({ 200.0f * static_cast<float>(i), 0.0f });
+		sprite->SetSize({ 160.0f, 90.0f });
 		sprites.push_back(sprite);
 	}
 
@@ -309,9 +331,9 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 		Vector3 translate;
 	};
 	const ObjectSetting objectSettings[] = {
-	    {"plane.obj",     {0.7f, 0.7f, 0.7f}, {0.0f, 0.0f, 0.0f}, {-2.8f, 0.0f, 0.0f}},
-	    {"axis.obj",      {1.0f, 1.0f, 1.0f}, {0.3f, 0.5f, 0.0f}, {1.0f, -1.8f, 0.0f}},
-	    {"multiMesh.obj", {0.6f, 0.6f, 0.6f}, {0.0f, 0.3f, 0.0f}, {2.6f, 0.2f, 0.0f} },
+		{ "plane.obj",     { 0.7f, 0.7f, 0.7f }, { 0.0f, 0.0f, 0.0f }, { -2.8f,  0.0f, 0.0f } },
+		{ "axis.obj",      { 1.0f, 1.0f, 1.0f }, { 0.3f, 0.5f, 0.0f }, {  1.0f, -1.8f, 0.0f } },
+		{ "multiMesh.obj", { 0.6f, 0.6f, 0.6f }, { 0.0f, 0.3f, 0.0f }, {  2.6f,  0.2f, 0.0f } },
 	};
 
 	std::vector<Object3d*> object3ds;
@@ -359,10 +381,10 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 			OutputDebugStringA("Key 0 Released!\n");
 		}
 
+		// ImGui受付開始
+		imguiManager->Begin();
+
 #ifdef USE_IMGUI
-		ImGui_ImplDX12_NewFrame();
-		ImGui_ImplWin32_NewFrame();
-		ImGui::NewFrame();
 
 		ImGui::Begin("Debug Window");
 
@@ -424,7 +446,11 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 					object3ds[i]->SetScale(objectScale);
 				}
 				Vector3 objectRotate = object3ds[i]->GetRotate();
-				if (ImGui::SliderAngle("RotateX", &objectRotate.x) | ImGui::SliderAngle("RotateY", &objectRotate.y) | ImGui::SliderAngle("RotateZ", &objectRotate.z)) {
+				// 3つとも必ず表示させるため、1つずつ呼んで結果をまとめる
+				bool isRotateChanged = ImGui::SliderAngle("RotateX", &objectRotate.x);
+				isRotateChanged = ImGui::SliderAngle("RotateY", &objectRotate.y) || isRotateChanged;
+				isRotateChanged = ImGui::SliderAngle("RotateZ", &objectRotate.z) || isRotateChanged;
+				if (isRotateChanged) {
 					object3ds[i]->SetRotate(objectRotate);
 				}
 				Vector3 objectTranslate = object3ds[i]->GetTranslate();
@@ -438,7 +464,6 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 		ImGui::End();
 
 		ImGui::ShowDemoWindow();
-		ImGui::Render();
 #endif
 
 		Matrix4x4 uvTransformMatrix = calc::MakeScaleMatrix(uvTransformSprite.scale);
@@ -455,8 +480,13 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 			object3d->Update();
 		}
 
+		// ImGui受付終了 (この後はImGuiの表示項目を変更できないので、全てのUpdateの最後で呼ぶ)
+		imguiManager->End();
+
 		// 描画前処理
 		dxCommon->PreDraw();
+		// SRVのデスクリプタヒープをセットする
+		srvManager->PreDraw();
 
 		// 3Dオブジェクトの描画準備。3Dオブジェクトの描画に共通のグラフィックスコマンドを積む
 		object3dCommon->DrawCommonSetting();
@@ -477,19 +507,17 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 			sprite->Draw();
 		}
 
-#ifdef USE_IMGUI
-		ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), commandList);
-#endif
+		// ImGuiの描画 (開発用UIを最前面に表示するため、全てのDrawの最後、PostDrawの直前で呼ぶ)
+		imguiManager->Draw();
 
 		// 描画後処理
 		dxCommon->PostDraw();
 	}
 
-#ifdef USE_IMGUI
-	ImGui_ImplDX12_Shutdown();
-	ImGui_ImplWin32_Shutdown();
-	ImGui::DestroyContext();
-#endif
+	// ImGuiマネージャの終了と解放
+	imguiManager->Finalize();
+	delete imguiManager;
+	imguiManager = nullptr;
 
 	input->Finalize();
 
@@ -514,8 +542,7 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 	xAudio2.Reset();
 	SoundUnload(&soundData1);
 
-	if (directionalLightResource)
-		directionalLightResource->Unmap(0, nullptr);
+	if (directionalLightResource)            directionalLightResource->Unmap(0, nullptr);
 
 	// 3Dモデルマネージャの終了 (DirectXの終了の前に)
 	ModelManager::GetInstance()->Finalize();
@@ -530,6 +557,10 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 
 	// テクスチャマネージャの終了 (DirectXの終了の前に)
 	TextureManager::GetInstance()->Finalize();
+
+	// SRVマネージャ解放 (テクスチャマネージャとImGuiに貸し出していたので、その後に解放する)
+	delete srvManager;
+	srvManager = nullptr;
 
 	// DirectX解放
 	delete dxCommon;

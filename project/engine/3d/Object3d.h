@@ -72,6 +72,6 @@ private: // メンバ変数
 	DirectionalLight* directionalLightData = nullptr;
 
 	// Transform
-	Transform transform;
-	Transform cameraTransform;
+	Transform transform{};
+	Transform cameraTransform{};
 };
