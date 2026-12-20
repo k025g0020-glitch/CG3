@@ -30,10 +30,6 @@
 #include "ModelManager.h"
 #include <vector>
 
-#ifdef USE_IMGUI
-#include "externals/imgui/imgui.h"
-#endif
-
 #pragma comment(lib, "xaudio2.lib")
 #pragma comment(lib, "dxguid.lib")
 #pragma comment(lib,"d3d12.lib")
@@ -470,9 +466,6 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 		ImGui::ShowDemoWindow();
 #endif
 
-		// ImGui受付終了
-		imguiManager->End();
-
 		Matrix4x4 uvTransformMatrix = calc::MakeScaleMatrix(uvTransformSprite.scale);
 		uvTransformMatrix = calc::Multiply(uvTransformMatrix, calc::MakeRotateZMatrix(uvTransformSprite.rotate.z));
 		uvTransformMatrix = calc::Multiply(uvTransformMatrix, calc::MakeTranslateMatrix(uvTransformSprite.translate));
@@ -486,6 +479,9 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 		for (Object3d* object3d : object3ds) {
 			object3d->Update();
 		}
+
+		// ImGui受付終了 (この後はImGuiの表示項目を変更できないので、全てのUpdateの最後で呼ぶ)
+		imguiManager->End();
 
 		// 描画前処理
 		dxCommon->PreDraw();
@@ -511,7 +507,7 @@ int WINAPI WinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE, _In_ LPSTR, _In
 			sprite->Draw();
 		}
 
-		// ImGuiの描画
+		// ImGuiの描画 (開発用UIを最前面に表示するため、全てのDrawの最後、PostDrawの直前で呼ぶ)
 		imguiManager->Draw();
 
 		// 描画後処理

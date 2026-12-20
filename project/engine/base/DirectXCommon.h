@@ -27,10 +27,13 @@ public: // メンバ関数
 	// ゲッター
 	ID3D12Device* GetDevice() const { return device_.Get(); }
 	ID3D12GraphicsCommandList* GetCommandList() const { return commandList_.Get(); }
-	// バックバッファの数 (ImGuiの初期化で使う)
-	UINT GetBackBufferCount() const { return swapChainDesc_.BufferCount; }
-	// RTVのフォーマット (ImGuiの初期化で使う)
+	ID3D12CommandQueue* GetCommandQueue() const { return commandQueue_.Get(); }
+	// スワップチェーンリソースの数を取得
+	size_t GetSwapChainResourcesNum() const { return swapChainResources_.size(); }
+	// RTVのフォーマット
 	DXGI_FORMAT GetRtvFormat() const { return rtvDesc_.Format; }
+	// DSVのフォーマット
+	DXGI_FORMAT GetDsvFormat() const { return kDsvFormat; }
 
 	/// <summary>
 	/// デスクリプタヒープを生成する
@@ -54,6 +57,10 @@ public: // メンバ関数
 	/// テクスチャデータの転送
 	/// </summary>
 	void UploadTextureData(const Microsoft::WRL::ComPtr<ID3D12Resource>& texture, const DirectX::ScratchImage& mipImages);
+
+private: // 定数
+	// 深度ステンシルのフォーマット
+	static const DXGI_FORMAT kDsvFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
 
 private: // 静的メンバ関数
 	/// <summary>

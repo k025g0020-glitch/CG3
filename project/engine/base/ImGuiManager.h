@@ -3,22 +3,44 @@
 #include "SrvManager.h"
 #include "WinApp.h"
 
-// ImGui管理
+// ImGuiを使いたい箇所では、このヘッダをインクルードする
+#ifdef USE_IMGUI
+#include "externals/imgui/imgui.h"
+#include "externals/imgui/imgui_impl_dx12.h"
+#include "externals/imgui/imgui_impl_win32.h"
+#endif
+
+// ImGUIの管理
 class ImGuiManager {
 public: // メンバ関数
-	// 初期化
+	/// <summary>
+	/// 初期化
+	/// </summary>
 	void Initialize(WinApp* winApp, DirectXCommon* dxCommon, SrvManager* srvManager);
-	// 終了
+
+	/// <summary>
+	/// 終了
+	/// </summary>
 	void Finalize();
 
-	// ImGui受付開始 (毎フレームの最初に呼ぶ)
+	/// <summary>
+	/// ImGui受付開始
+	/// </summary>
 	void Begin();
-	// ImGui受付終了 (ImGuiの処理を書き終わったら呼ぶ)
+
+	/// <summary>
+	/// ImGui受付終了
+	/// </summary>
 	void End();
-	// 画面への描画 (描画前処理と描画後処理の間で呼ぶ)
+
+	/// <summary>
+	/// 画面への描画
+	/// </summary>
 	void Draw();
 
 private: // メンバ変数
 	// DirectX基盤 (借りてきたインスタンスなので、ここではdeleteしない)
 	DirectXCommon* dxCommon_ = nullptr;
+	// SRVマネージャ (借りてきたインスタンスなので、ここではdeleteしない)
+	SrvManager* srvManager_ = nullptr;
 };

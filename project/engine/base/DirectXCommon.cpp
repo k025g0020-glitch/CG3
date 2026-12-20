@@ -295,7 +295,7 @@ void DirectXCommon::CreateDepthBuffer() { depthStencilResource_ = CreateDepthSte
 void DirectXCommon::InitializeDepthStencilView() {
 	// DSV用の設定
 	D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
-	dsvDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+	dsvDesc.Format = kDsvFormat;
 	dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
 
 	// DSVをデスクリプタヒープの先頭につくる
@@ -363,7 +363,7 @@ ComPtr<ID3D12Resource> DirectXCommon::CreateDepthStencilTextureResource(int32_t 
 	resourceDesc.Height = height;                                 // Textureの高さ
 	resourceDesc.MipLevels = 1;                                   // mipmapの数
 	resourceDesc.DepthOrArraySize = 1;                            // 奥行き or 配列Textureの配列数
-	resourceDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;          // DepthStencilとして利用可能なフォーマット
+	resourceDesc.Format = kDsvFormat;          // DepthStencilとして利用可能なフォーマット
 	resourceDesc.SampleDesc.Count = 1;                            // サンプリングカウント。1固定。
 	resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;  // 2次元
 	resourceDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL; // DepthStencilとして使う通知
@@ -375,7 +375,7 @@ ComPtr<ID3D12Resource> DirectXCommon::CreateDepthStencilTextureResource(int32_t 
 	// 深度値のクリア設定
 	D3D12_CLEAR_VALUE depthClearValue{};
 	depthClearValue.DepthStencil.Depth = 1.0f;              // 1.0f (最大値) でクリア
-	depthClearValue.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; // フォーマット。Resourceと合わせる
+	depthClearValue.Format = kDsvFormat; // フォーマット。Resourceと合わせる
 
 	// Resourceの生成
 	ComPtr<ID3D12Resource> resource = nullptr;
